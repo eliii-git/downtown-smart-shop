@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Badge } from "@/components/ui/badge";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   MapPin,
@@ -19,6 +20,8 @@ import {
   Navigation,
   Star,
   CheckCircle2,
+  ShieldCheck,
+  Phone,
 } from "lucide-react";
 import {
   getCart,
@@ -78,6 +81,11 @@ function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
   const [placing, setPlacing] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [paymentPhone, setPaymentPhone] = useState("");
+  const [showPinVerification, setShowPinVerification] = useState(false);
+  const [pin, setPin] = useState("");
+  const [pinError, setPinError] = useState("");
+  const [smsSent, setSmsSent] = useState(false);
 
   const cartItems = useMemo(() => {
     const raw = getCart();
@@ -179,6 +187,34 @@ function CheckoutPage() {
   }
 
   const handlePlaceOrder = async () => {
+    if ((paymentMethod === "mtn" || paymentMethod === "airtel") && !showPinVerification) {
+      if (!paymentPhone || paymentPhone.length < 10) {
+        toast.error("Phone number required", {
+          description: "Please enter the mobile money phone number for payment.",
+        });
+        setStep("payment");
+        return;
+      }
+      setShowPinVerification(true);
+      setPin("");
+      setPinError("");
+      setSmsSent(false);
+      setTimeout(() => {
+        setSmsSent(true);
+        toast.info("SMS Sent", {
+          description: `PIN request sent to ${paymentPhone}. Enter your mobile money PIN to authorize payment.`,
+        });
+      }, 1500);
+      return;
+    }
+
+    if ((paymentMethod === "mtn" || paymentMethod === "airtel") && showPinVerification) {
+      if (pin.length < 4) {
+        setPinError("Please enter a valid PIN (4-6 digits).");
+        return;
+      }
+    }
+
     setPlacing(true);
     await new Promise((r) => setTimeout(r, 800));
     const shopId = cartItems[0]?.product.shopId || "";
@@ -415,11 +451,18 @@ function CheckoutPage() {
                           type="tel"
                           placeholder="+256 700 000000"
                           inputMode="numeric"
+                          value={paymentPhone}
+                          onChange={(e) => setPaymentPhone(e.target.value)}
                         />
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="payment-name">Account Name</Label>
                         <Input id="payment-name" placeholder="Name registered on mobile money" />
+                      </div>
+                      <div className="rounded-lg bg-blue-500/10 p-3 text-xs text-muted-foreground">
+                        <ShieldCheck className="mb-1 h-3.5 w-3.5 text-blue-600" />
+                        An SMS will be sent to this number to verify your PIN before the order is
+                        processed.
                       </div>
                     </div>
                   ) : null}
@@ -567,7 +610,7 @@ function CheckoutPage() {
           </div>
 
           <div className="lg:col-span-1">
-            <Card className="sticky top-24">
+             <Card className="sticky top-24">
               <CardContent className="p-6 space-y-4">
                 <h3 className="text-lg font-semibold">Cost Breakdown</h3>
                 <div className="space-y-2 text-sm">
@@ -595,6 +638,145 @@ function CheckoutPage() {
           </div>
         </div>
       </div>
+
+      <PinVerificationModal
+        open={showPinVerification}
+        onClose={() => {
+          setShowPinVerification(false);
+          setPin("");
+          setPinError("");
+        }}
+        onConfirm={handlePlaceOrder}
+        phone={paymentPhone}
+        amount={grandTotal}
+        paymentMethod={paymentMethod}
+        loading={placing}
+        pin={pin}
+        setPin={setPin}
+        pinError={pinError}
+        setPinError={setPinError}
+        smsSent={smsSent}
+      />
     </Shell>
+  );
+}
+
+function PinVerificationModal({
+  open,
+  onClose,
+  onConfirm,
+  phone,
+  amount,
+  paymentMethod,
+  loading,
+  pin,
+  setPin,
+  pinError,
+  setPinError,
+  smsSent,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  phone: string;
+  amount: number;
+  paymentMethod: PaymentMethod;
+  loading: boolean;
+  pin: string;
+  setPin: (v: string) => void;
+  pinError: string;
+  setPinError: (v: string) => void;
+  smsSent: boolean;
+}) {
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+      <Card className="w-full max-w-md">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ShieldCheck className="h-5 w-5 text-primary" />
+            Verify Payment PIN
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="rounded-lg bg-blue-500/10 p-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-500/20">
+                <Phone className="h-5 w-5 text-blue-600" />
+              </div>
+              <div>
+                <p className="text-sm font-medium">
+                  {paymentMethod === "mtn" ? "MTN Mobile Money" : "Airtel Money"}
+                </p>
+                <p className="text-xs text-muted-foreground">{phone}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Amount to be charged</p>
+            <p className="text-2xl font-bold text-primary">{ugx(amount)}</p>
+          </div>
+
+          {!smsSent ? (
+            <div className="flex items-center gap-3 rounded-lg border border-border bg-muted/50 p-4">
+              <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              <div>
+                <p className="text-sm font-medium">Sending PIN request...</p>
+                <p className="text-xs text-muted-foreground">
+                  Please wait while we send an SMS to {phone}
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-center gap-3 rounded-lg border border-green-500/30 bg-green-500/10 p-4">
+                <CheckCircle2 className="h-5 w-5 text-green-600" />
+                <div>
+                  <p className="text-sm font-medium text-green-700">SMS Sent Successfully</p>
+                  <p className="text-xs text-muted-foreground">
+                    A PIN request has been sent to {phone}. Enter your mobile money PIN below.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="pin-input">Enter Your PIN</Label>
+                <Input
+                  id="pin-input"
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="Enter 4-6 digit PIN"
+                  value={pin}
+                  onChange={(e) => {
+                    setPin(e.target.value.replace(/\D/g, ""));
+                    setPinError("");
+                  }}
+                  className="text-center text-2xl tracking-[0.5em]"
+                  autoFocus
+                />
+                {pinError && <p className="text-xs text-destructive">{pinError}</p>}
+              </div>
+
+              <div className="flex gap-3">
+                <Button variant="outline" className="flex-1" onClick={onClose} disabled={loading}>
+                  Cancel
+                </Button>
+                <Button className="flex-1" onClick={onConfirm} disabled={loading || pin.length < 4}>
+                  {loading ? "Verifying..." : "Confirm & Pay"}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <p className="text-xs text-muted-foreground text-center">
+            Your PIN is required to authorize the mobile money transaction. This is a secure
+            verification step.
+          </p>
+        </CardContent>
+      </Card>
+    </div>
   );
 }
