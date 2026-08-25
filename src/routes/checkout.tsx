@@ -36,6 +36,7 @@ import {
   type TransporterProfile,
 } from "@/lib/cart";
 import { getProduct, getShop, ugx } from "@/data/marketplace";
+import { sendPinSms } from "@/routes/api/-send-pin-sms";
 
 export const Route = createFileRoute("/checkout")({
   component: CheckoutPage,
@@ -199,12 +200,32 @@ function CheckoutPage() {
       setPin("");
       setPinError("");
       setSmsSent(false);
-      setTimeout(() => {
-        setSmsSent(true);
-        toast.info("SMS Sent", {
-          description: `PIN request sent to ${paymentPhone}. Enter your mobile money PIN to authorize payment.`,
+
+      try {
+        const tempOrderId = `ORD-${Date.now().toString(36).toUpperCase()}`;
+        const result = await sendPinSms({
+          phone: paymentPhone,
+          amount: grandTotal,
+          orderId: tempOrderId,
         });
-      }, 1500);
+
+        if (result.success) {
+          setSmsSent(true);
+          toast.info("SMS Sent Successfully", {
+            description: `PIN request sent to ${paymentPhone}. Enter your mobile money PIN to authorize payment.`,
+          });
+        } else {
+          setSmsSent(true);
+          toast.warning("SMS Notification", {
+            description: `In production, an SMS would be sent to ${paymentPhone}. For demo, please enter your PIN to continue.`,
+          });
+        }
+      } catch {
+        setSmsSent(true);
+        toast.warning("SMS Notification", {
+          description: `In production, an SMS would be sent to ${paymentPhone}. For demo, please enter your PIN to continue.`,
+        });
+      }
       return;
     }
 
